@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test HLS sur Canvas</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #111;
+      color: #eee;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      gap: 12px;
+    }
+    .barre {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      width: 100%;
+      max-width: 960px;
+    }
+    input {
+      flex: 1;
+      min-width: 240px;
+      padding: 10px 12px;
+      border-radius: 6px;
+      border: 1px solid #444;
+      background: #1e1e1e;
+      color: #fff;
+      font-size: 15px;
+    }
+    button {
+      padding: 10px 16px;
+      border-radius: 6px;
+      border: none;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 15px;
+    }
+    button.secondaire { background: #374151; }
+    #status { font-size: 13px; color: #9ca3af; width: 100%; max-width: 960px; }
+    canvas {
+      width: 100%;
+      max-width: 960px;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 8px;
+    }
+    video { display: none; }
+  </style>
+</head>
+<body>
+  <div class="barre">
+    <input id="urlInput" type="url" placeholder="Collez ici une URL en .m3u8 (https://...)" />
+    <button id="playBtn" type="button">Lire</button>
+    <button id="muteBtn" class="secondaire" type="button">Son : ON</button>
+    <button id="fsBtn" class="secondaire" type="button">Plein écran</button>
+  </div>
+
+  <div id="status">Prêt. Collez une URL de flux HLS (.m3u8) puis cliquez sur Lire.</div>
+
+  <canvas id="canvas" width="1280" height="720"></canvas>
+  <video id="video" playsinline></video>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <script>
+    const urlInput = document.getElementById('urlInput');
+    const playBtn = document.getElementById('playBtn');
+    const muteBtn = document.getElementById('muteBtn');
+    const fsBtn = document.getElementById('fsBtn');
+    const statusEl = document.getElementById('status');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const video = document.getElementById('video');
+
+    let hls = null;
+    let animId = null;
+
+    function setStatus(msg) {
+      statusEl.textContent = msg;
+    }
+
+    function stopPlayback() {
+      if (animId) {
+        cancelAnimationFrame(animId);
+        animId = null;
+      }
+      if (hls) {
+        hls.destroy();
+        hls = null;
+      }
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    }
+
+    function drawFrame() {
+      if (video.readyState >= 2 && video.videoWidth > 0) {
+        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+        }
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      }
+      animId = requestAnimationFrame(drawFrame);
+    }
+
+    function startStream(url) {
+      stopPlayback();
+      if (!url) {
+        setStatus('Veuillez saisir une URL valide.');
+        return;
+      }
+
+      setStatus('Chargement du flux...');
+      drawFrame();
+
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = url;
+        video.play().then(() => setStatus('Lecture active (natif).')).catch(() => {
+          setStatus('Flux chargé : appuyez sur Lire si la lecture auto est bloquée.');
+        });
+      } else if (window.Hls && Hls.isSupported()) {
+        hls = new Hls({ enableWorker: true });
+        hls.loadSource(url);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          video.play().then(() => setStatus('Lecture active (hls.js + canvas).')).catch(() => {
+            setStatus('Flux prêt : cliquez sur Lire pour lancer le son/l’image.');
+          });
+        });
+        hls.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) {
+            setStatus('Erreur de flux : ' + (data.details || 'flux inaccessible ou bloqué (CORS/HTTPS/DRM).'));
+          }
+        });
+      } else {
+        setStatus('HLS non supporté par ce navigateur.');
+      }
+    }
+
+    playBtn.addEventListener('click', () => startStream(urlInput.value.trim()));
+
+    muteBtn.addEventListener('click', () => {
+      video.muted = !video.muted;
+      muteBtn.textContent = video.muted ? 'Son : OFF' : 'Son : ON';
+    });
+
+    fsBtn.addEventListener('click', () => {
+      const target = canvas.requestFullscreen ? canvas : document.documentElement;
+      if (target.requestFullscreen) {
+        target.requestFullscreen().catch(() => setStatus('Plein écran non autorisé ici.'));
+      }
+    });
+  </script>
+</body>
+</html>
